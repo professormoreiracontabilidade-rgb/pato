@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>Ganso Travesso - Professor Moreira</title>
+<style>
+*{box-sizing:border-box}
+:root{--bg:#0d1b2a;--panel:#132238;--accent:#ffd166;--text:#fff;--muted:#b9c7d6;--ok:#7bd389;--danger:#ff6b6b}
+body{margin:0;background:linear-gradient(180deg,#07111c,#10263f);color:var(--text);font-family:Arial,Helvetica,sans-serif;display:flex;justify-content:center;min-height:100vh;overscroll-behavior:none;touch-action:manipulation}
+.app{width:100%;max-width:980px;padding:10px}
+.header{background:var(--panel);border:2px solid var(--accent);border-radius:18px;padding:10px 14px;text-align:center;box-shadow:0 8px 24px #0005;margin-bottom:10px}
+.header h1{margin:0;color:var(--accent);font-size:24px}.header p{margin:4px 0 0;color:var(--muted);font-size:13px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:10px}
+.game-card,.side{background:var(--panel);border-radius:18px;padding:10px;box-shadow:0 8px 24px #0004}
+canvas{width:100%;height:auto;display:block;border-radius:12px;background:#8fd36f;border:2px solid #ffffff22;image-rendering:pixelated}
+.side h2{font-size:16px;margin:0 0 8px;color:var(--accent)}
+.mission{background:#0d1b2a;border-radius:12px;padding:9px;margin:7px 0;font-size:14px;border-left:4px solid #6c7a89}.mission.done{opacity:.65;text-decoration:line-through;border-left-color:var(--ok)}
+.stat{display:flex;justify-content:space-between;background:#0d1b2a;border-radius:10px;padding:8px 10px;margin:6px 0;font-size:14px}.stat strong{color:var(--accent)}
+.btn{border:none;border-radius:12px;padding:11px;font-weight:bold;background:var(--accent);color:#1b2430;width:100%;margin-top:8px;box-shadow:0 4px 0 #c9961a;cursor:pointer}.btn:active{transform:translateY(2px);box-shadow:0 2px 0 #c9961a}
+.controls{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}.ctrl{min-height:58px;border:none;border-radius:14px;background:#1f3a5f;color:#fff;font-size:24px;font-weight:bold;box-shadow:0 4px 0 #091523;touch-action:none}.ctrl.action{font-size:16px;background:#3a5f3f}.ctrl.honk{background:#7a4b18}.ctrl:active{transform:translateY(2px);box-shadow:0 2px 0 #091523}
+.message{min-height:42px;margin-top:8px;background:#0d1b2a;border-radius:10px;padding:9px;font-size:13px;color:#d9e7f5}
+.overlay{position:fixed;inset:0;background:#000a;display:none;align-items:center;justify-content:center;padding:20px;z-index:20}.overlay.show{display:flex}.modal{max-width:380px;width:100%;background:var(--panel);border:2px solid var(--accent);border-radius:20px;padding:22px;text-align:center}.modal h2{color:var(--accent);margin-top:0}
+.legend{font-size:12px;color:var(--muted);line-height:1.45;margin-top:8px}
+@media(max-width:760px){.layout{grid-template-columns:1fr}.side{order:2}.header h1{font-size:20px}.app{padding:7px}.side{padding:9px}.controls{position:sticky;bottom:4px;background:#0b1828dd;padding:7px;border-radius:14px;backdrop-filter:blur(6px)}}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="header">
+    <h1>GANSO TRAVESSO</h1>
+    <p>Jogo original em HTML • Curso de Contabilidade Professor Moreira</p>
+  </div>
+  <div class="layout">
+    <div class="game-card">
+      <canvas id="game" width="720" height="480"></canvas>
+      <div class="controls">
+        <button class="ctrl" data-k="ArrowUp">▲</button>
+        <button class="ctrl action" id="grabBtn">PEGAR / SOLTAR</button>
+        <button class="ctrl honk" id="honkBtn">BUZINAR</button>
+        <button class="ctrl" data-k="ArrowLeft">◀</button>
+        <button class="ctrl" data-k="ArrowDown">▼</button>
+        <button class="ctrl" data-k="ArrowRight">▶</button>
+      </div>
+    </div>
+    <div class="side">
+      <h2>Lista de travessuras</h2>
+      <div id="missions"></div>
+      <div class="stat"><span>Pontuação</span><strong id="score">0</strong></div>
+      <div class="stat"><span>Objeto carregado</span><strong id="held">Nenhum</strong></div>
+      <div class="stat"><span>Tempo</span><strong id="time">00:00</strong></div>
+      <button class="btn" id="restart">Reiniciar jogo</button>
+      <div class="message" id="message">Ande pelo jardim e cumpra as missões.</div>
+      <div class="legend">Teclado: setas ou WASD para andar, Espaço para pegar/soltar, H para buzinar.</div>
+    </div>
+  </div>
+</div>
+<div class="overlay" id="overlay"><div class="modal"><h2>Missões concluídas!</h2><p id="finalText"></p><button class="btn" id="again">Jogar novamente</button></div></div>
+<script>
+(() => {
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+const W=canvas.width,H=canvas.height;
+const keys={}; let startTime,gameDone=false,last=0;
+const goose={x:85,y:390,r:18,speed:165,dir:0,held:null,honkTimer:0};
+const npc={x:570,y:150,r:20,targetX:570,targetY:150,speed:70,alert:0};
+const pond={x:430,y:310,w:185,h:115};
+const table={x:95,y:90,w:150,h:60};
+const shed={x:520,y:55,w:150,h:85};
+const fence={x:0,y:0,w:W,h:H};
+let objects,missions,score;
+function reset(){
+  goose.x=85;goose.y=390;goose.dir=0;goose.held=null;goose.honkTimer=0;
+  npc.x=570;npc.y=150;npc.targetX=570;npc.targetY=150;npc.alert=0;
+  objects=[
+    {id:'hat',name:'Chapéu',x:560,y:145,r:12,color:'#d94f4f',zone:'garden'},
+    {id:'key',name:'Chave',x:595,y:90,r:9,color:'#ffd166',zone:'shed'},
+    {id:'apple',name:'Maçã',x:155,y:110,r:11,color:'#e63946',zone:'table'},
+    {id:'bell',name:'Sino',x:250,y:370,r:11,color:'#f4d35e',zone:'garden'}
+  ];
+  missions=[
+    {id:'hatpond',text:'Leve o chapéu até o lago',done:false},
+    {id:'keytable',text:'Coloque a chave sobre a mesa',done:false},
+    {id:'apple',text:'Roube a maçã da mesa',done:false},
+    {id:'honk',text:'Buzine perto do jardineiro',done:false},
+    {id:'bell',text:'Leve o sino para dentro do galpão',done:false}
+  ];
+  score=0;startTime=performance.now();gameDone=false;document.getElementById('overlay').classList.remove('show');renderMissions();updateUI();say('Ande pelo jardim e cumpra as missões.');
+}
+function renderMissions(){document.getElementById('missions').innerHTML=missions.map(m=>`<div class="mission ${m.done?'done':''}">${m.done?'✓':'○'} ${m.text}</div>`).join('')}
+function say(t){document.getElementById('message').textContent=t}
+function updateUI(){document.getElementById('score').textContent=score;document.getElementById('held').textContent=goose.held?goose.held.name:'Nenhum'}
+function dist(a,b){return Math.hypot(a.x-b.x,a.y-b.y)}
+function clamp(v,a,b){return Math.max(a,Math.min(b,v))}
+function inRect(o,r){return o.x>r.x&&o.x<r.x+r.w&&o.y>r.y&&o.y<r.y+r.h}
+function grab(){
+ if(gameDone)return;
+ if(goose.held){goose.held.x=goose.x+Math.cos(goose.dir)*28;goose.held.y=goose.y+Math.sin(goose.dir)*28;goose.held=null;say('Objeto solto.');checkMissions();updateUI();return}
+ let near=null,d=999;for(const o of objects){const dd=dist(goose,o);if(dd<34&&dd<d){near=o;d=dd}}
+ if(near){goose.held=near;say('Você pegou: '+near.name+'.');if(near.id==='apple')complete('apple');updateUI()}else say('Não há objeto perto o bastante.')
+}
+function honk(){goose.honkTimer=.35;say('HÓÓÓNK!');if(dist(goose,npc)<115){npc.alert=2.5;npc.targetX=clamp(npc.x+(npc.x-goose.x)*2,40,W-40);npc.targetY=clamp(npc.y+(npc.y-goose.y)*2,40,H-40);complete('honk')}}
+function complete(id){const m=missions.find(x=>x.id===id);if(m&&!m.done){m.done=true;score+=100;renderMissions();updateUI();say('Missão concluída: '+m.text+'!');if(missions.every(x=>x.done)){gameDone=true;document.getElementById('finalText').textContent=`Você fez ${score} pontos em ${document.getElementById('time').textContent}.`;document.getElementById('overlay').classList.add('show')}}}
+function checkMissions(){for(const o of objects){if(o.id==='hat'&&inRect(o,pond))complete('hatpond');if(o.id==='key'&&inRect(o,table))complete('keytable');if(o.id==='bell'&&inRect(o,shed))complete('bell')}}
+function update(dt){
+ if(gameDone)return;
+ let dx=0,dy=0;if(keys.ArrowLeft||keys.a)dx--;if(keys.ArrowRight||keys.d)dx++;if(keys.ArrowUp||keys.w)dy--;if(keys.ArrowDown||keys.s)dy++;
+ if(dx||dy){const l=Math.hypot(dx,dy);dx/=l;dy/=l;goose.x=clamp(goose.x+dx*goose.speed*dt,22,W-22);goose.y=clamp(goose.y+dy*goose.speed*dt,22,H-22);goose.dir=Math.atan2(dy,dx)}
+ if(goose.held){goose.held.x=goose.x+Math.cos(goose.dir)*28;goose.held.y=goose.y+Math.sin(goose.dir)*28}
+ if(goose.honkTimer>0)goose.honkTimer-=dt;
+ if(npc.alert>0){npc.alert-=dt;const vx=npc.targetX-npc.x,vy=npc.targetY-npc.y,l=Math.hypot(vx,vy);if(l>3){npc.x+=vx/l*npc.speed*dt;npc.y+=vy/l*npc.speed*dt}}
+ if(!goose.held){const hat=objects.find(o=>o.id==='hat');if(dist(npc,hat)<35&&missions.find(m=>m.id==='hatpond').done===false){hat.x=npc.x-10;hat.y=npc.y-22}}
+ checkMissions();
+ const sec=Math.floor((performance.now()-startTime)/1000),m=String(Math.floor(sec/60)).padStart(2,'0'),s=String(sec%60).padStart(2,'0');document.getElementById('time').textContent=`${m}:${s}`;
+}
+function drawTree(x,y){ctx.fillStyle='#7a4f2a';ctx.fillRect(x-7,y,14,34);ctx.fillStyle='#2f8f46';ctx.beginPath();ctx.arc(x,y,28,0,Math.PI*2);ctx.fill()}
+function draw(){
+ ctx.clearRect(0,0,W,H);ctx.fillStyle='#8bd06b';ctx.fillRect(0,0,W,H);
+ ctx.fillStyle='#b88a56';ctx.fillRect(0,410,W,70);ctx.fillStyle='#caa472';for(let x=0;x<W;x+=45)ctx.fillRect(x,430,28,7);
+ ctx.fillStyle='#5bb7d6';ctx.beginPath();ctx.ellipse(pond.x+pond.w/2,pond.y+pond.h/2,pond.w/2,pond.h/2,0,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#d6f1ff';ctx.lineWidth=4;ctx.stroke();
+ ctx.fillStyle='#8b5a2b';ctx.fillRect(table.x,table.y,table.w,table.h);ctx.fillStyle='#5d3a1f';ctx.fillRect(table.x+15,table.y+table.h,12,42);ctx.fillRect(table.x+table.w-27,table.y+table.h,12,42);
+ ctx.fillStyle='#6c4b32';ctx.fillRect(shed.x,shed.y,shed.w,shed.h);ctx.fillStyle='#4c2f20';ctx.fillRect(shed.x+55,shed.y+35,42,50);ctx.fillStyle='#9d6b45';ctx.beginPath();ctx.moveTo(shed.x-10,shed.y);ctx.lineTo(shed.x+shed.w/2,shed.y-45);ctx.lineTo(shed.x+shed.w+10,shed.y);ctx.fill();
+ drawTree(60,70);drawTree(330,70);drawTree(675,255);drawTree(350,260);
+ ctx.fillStyle='#e8e8e8';ctx.beginPath();ctx.arc(npc.x,npc.y,npc.r,0,Math.PI*2);ctx.fill();ctx.fillStyle='#3d405b';ctx.fillRect(npc.x-13,npc.y+15,26,38);ctx.fillStyle='#ef476f';ctx.fillRect(npc.x-18,npc.y-28,36,8);ctx.fillStyle='#fff';ctx.font='12px Arial';ctx.fillText(npc.alert>0?'!':'',npc.x+20,npc.y-18);
+ for(const o of objects){ctx.fillStyle=o.color;if(o.id==='key'){ctx.fillRect(o.x-10,o.y-3,20,6);ctx.beginPath();ctx.arc(o.x-11,o.y,6,0,Math.PI*2);ctx.strokeStyle=o.color;ctx.lineWidth=4;ctx.stroke()}else if(o.id==='hat'){ctx.beginPath();ctx.ellipse(o.x,o.y+4,17,6,0,0,Math.PI*2);ctx.fill();ctx.fillRect(o.x-9,o.y-8,18,13)}else if(o.id==='bell'){ctx.beginPath();ctx.arc(o.x,o.y,10,Math.PI,0);ctx.lineTo(o.x+12,o.y+9);ctx.lineTo(o.x-12,o.y+9);ctx.closePath();ctx.fill()}else{ctx.beginPath();ctx.arc(o.x,o.y,o.r,0,Math.PI*2);ctx.fill()}}
+ ctx.save();ctx.translate(goose.x,goose.y);ctx.rotate(goose.dir);ctx.fillStyle='#fff';ctx.beginPath();ctx.ellipse(0,0,22,15,0,0,Math.PI*2);ctx.fill();ctx.beginPath();ctx.arc(16,-9,10,0,Math.PI*2);ctx.fill();ctx.fillStyle='#f4a261';ctx.beginPath();ctx.moveTo(24,-9);ctx.lineTo(38,-5);ctx.lineTo(24,-2);ctx.closePath();ctx.fill();ctx.fillStyle='#111';ctx.beginPath();ctx.arc(19,-11,2,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#f4a261';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(-7,13);ctx.lineTo(-9,22);ctx.moveTo(7,13);ctx.lineTo(9,22);ctx.stroke();if(goose.honkTimer>0){ctx.strokeStyle='#fff';ctx.lineWidth=2;for(let i=0;i<3;i++){ctx.beginPath();ctx.arc(37,-5,10+i*7,-.45,.45);ctx.stroke()}}ctx.restore();
+}
+function loop(t){const dt=Math.min(.033,(t-last)/1000||0);last=t;update(dt);draw();requestAnimationFrame(loop)}
+addEventListener('keydown',e=>{if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key))e.preventDefault();keys[e.key]=true;if(e.code==='Space')grab();if(e.key.toLowerCase()==='h')honk()});
+addEventListener('keyup',e=>keys[e.key]=false);
+document.querySelectorAll('[data-k]').forEach(b=>{const k=b.dataset.k;b.addEventListener('pointerdown',e=>{e.preventDefault();keys[k]=true});['pointerup','pointerleave','pointercancel'].forEach(ev=>b.addEventListener(ev,()=>keys[k]=false))});
+document.getElementById('grabBtn').onclick=grab;document.getElementById('honkBtn').onclick=honk;document.getElementById('restart').onclick=reset;document.getElementById('again').onclick=reset;
+reset();requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
